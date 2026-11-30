@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish-portable:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and Test
+        run: |
+          dotnet build Omnidas.slnx -c Release
+          dotnet test Omnidas.slnx -c Release --no-build
+
+      - name: Publish Portable Self-Contained Bundle (win-x64)
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $outDir = "publish/Omnidas-$tag-win-x64"
+          dotnet publish src/Omnidas.WinUI/Omnidas.WinUI.csproj -c Release -r win-x64 --self-contained true -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true -p:PublishTrimmed=false -o $outDir
+          dotnet publish src/Omnidas.Cli/Omnidas.Cli.csproj -c Release -r win-x64 --self-contained true -p:PublishTrimmed=false -o $outDir
+          New-Item -ItemType Directory -Force -Path "$outDir/scripts" | Out-Null
+          Copy-Item scripts/register-context-menu.ps1 "$outDir/scripts/" -Force
+          Copy-Item LICENSE, README.md, README.pt-BR.md "$outDir/" -Force
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $zip = "artifacts/Omnidas-$tag-win-x64.zip"
+          Compress-Archive -Path "$outDir/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Omnidas-$tag-win-x64.zip" | Set-Content -Path artifacts/SHA256SUMS.txt -Encoding ascii
+
+      - name: Upload GitHub Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/*.zip
+            artifacts/SHA256SUMS.txt
