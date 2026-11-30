@@ -27,13 +27,39 @@ public class FormatRegistryTests
     }
 
     [Fact]
+    public void GetSupportedTargets_FromPng_IncludesModernImageFormats_AndExcludesHeicWrite()
+    {
+        var targets = _registry.GetSupportedTargets("png").Select(t => t.Extension).ToList();
+        Assert.Contains("webp", targets);
+        Assert.Contains("jpg", targets);
+        Assert.Contains("avif", targets);
+        Assert.DoesNotContain("png", targets);
+        Assert.DoesNotContain("heic", targets);
+    }
+
+    [Fact]
+    public void GetSupportedTargets_FromHeic_AllowsConversionToWritableImages()
+    {
+        var heic = _registry.GetFormat(".heic");
+        Assert.NotNull(heic);
+        Assert.True(heic.CanRead);
+        Assert.False(heic.CanWrite);
+
+        var targets = _registry.GetSupportedTargets("heic").Select(t => t.Extension).ToList();
+        Assert.Contains("jpg", targets);
+        Assert.Contains("png", targets);
+        Assert.Contains("webp", targets);
+    }
+
+    [Fact]
     public void GenerateSafeOutputPath_WhenFileExists_AddsNumberedSuffix()
     {
         var manager = new ConversionManager(_registry);
         var tempFile = Path.GetTempFileName();
+        string? output1 = null;
         try
         {
-            var output1 = manager.GenerateSafeOutputPath(tempFile, "mp3");
+            output1 = manager.GenerateSafeOutputPath(tempFile, "mp3");
             File.WriteAllText(output1, "dummy");
 
             var output2 = manager.GenerateSafeOutputPath(tempFile, "mp3");
@@ -41,6 +67,7 @@ public class FormatRegistryTests
         }
         finally
         {
+            if (output1 != null && File.Exists(output1)) File.Delete(output1);
             if (File.Exists(tempFile)) File.Delete(tempFile);
         }
     }
