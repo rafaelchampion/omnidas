@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Version>1.0.0</Version>
+    <Authors>Rafael Comunhão Ferreira</Authors>
+    <Product>Omnidas</Product>
+    <Description>Universal local format converter for Windows Explorer context menu built with C#, .NET 10, WinUI 3, FFmpeg, and SkiaSharp.</Description>
+    <RepositoryUrl>https://github.com/rafaelchampion/omnidas</RepositoryUrl>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+  </PropertyGroup>
+</Project>
