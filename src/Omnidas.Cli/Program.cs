@@ -25,7 +25,7 @@ class Program
                 return HandleFormats(args.Skip(1).ToArray());
 
             case "version" or "-v" or "--version":
-                Console.WriteLine($"{OmnidasInfo.Name} v0.1.0 (M1 - Preview)");
+                Console.WriteLine($"{OmnidasInfo.Name} v1.0.0");
                 return 0;
 
             default:
@@ -38,22 +38,27 @@ class Program
 
     private static void ShowHelp()
     {
-        Console.WriteLine($"{OmnidasInfo.Name} - Conversor Universal de Formatos para Windows");
+        Console.WriteLine($"{OmnidasInfo.Name} v1.0.0 - Conversor Universal de Formatos para Windows");
         Console.WriteLine();
         Console.WriteLine("Uso:");
-        Console.WriteLine("  omnidas convert <arquivo-ou-pasta> --to <extensao> [--threads <num>] [--recursive]");
+        Console.WriteLine("  omnidas convert <arquivo-ou-pasta> --to <extensao> [--preset <perfil>] [--threads <num>] [--recursive]");
         Console.WriteLine("  omnidas formats [--from <extensao>]");
+        Console.WriteLine();
+        Console.WriteLine("Perfis (--preset):");
+        Console.WriteLine("  Balanced | BestQuality | SmallestSize | WhatsAppWeb | Lossless (ou ID do preset)");
         Console.WriteLine();
         Console.WriteLine("Exemplos:");
         Console.WriteLine("  omnidas convert audio.opus --to mp3");
+        Console.WriteLine("  omnidas convert foto.png --to webp --preset Balanced");
         Console.WriteLine("  omnidas convert \"G:\\MeusAudios\" --to mp3 --threads 8");
-        Console.WriteLine("  omnidas formats --from opus");
+        Console.WriteLine("  omnidas formats --from png");
     }
 
     private static async Task<int> HandleConvertAsync(string[] args)
     {
         string? targetPath = null;
         string? targetExt = null;
+        string? presetArg = null;
         bool recursive = false;
         int? threads = null;
 
@@ -62,6 +67,10 @@ class Program
             if (args[i] is "--to" or "-t" && i + 1 < args.Length)
             {
                 targetExt = args[++i];
+            }
+            else if (args[i] is "--preset" or "-p" && i + 1 < args.Length)
+            {
+                presetArg = args[++i];
             }
             else if (args[i] is "--threads" && i + 1 < args.Length && int.TryParse(args[++i], out var t))
             {
@@ -80,13 +89,14 @@ class Program
         if (string.IsNullOrWhiteSpace(targetPath) || string.IsNullOrWhiteSpace(targetExt))
         {
             Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.WriteLine("Uso obrigatório: omnidas convert <arquivo-ou-pasta> --to <formato>");
+            Console.WriteLine("Uso obrigatório: omnidas convert <arquivo-ou-pasta> --to <formato> [--preset <perfil>]");
             Console.ResetColor();
             return 1;
         }
 
         targetExt = targetExt.TrimStart('.');
         var manager = new ConversionManager();
+        var preset = ResolvePreset(targetExt, presetArg);
 
         // Cenário 1: É um DIRETÓRIO (Conversão em Lote Paralela)
         if (Directory.Exists(targetPath))
@@ -111,7 +121,7 @@ class Program
 
             var batchManager = new BatchConversionManager(manager);
             var sampleExt = Path.GetExtension(convertibleFiles[0]).TrimStart('.');
-            var insight = batchManager.Analyzer.Analyze(sampleExt, targetExt, convertibleFiles.Count);
+            var insight = batchManager.Analyzer.Analyze(sampleExt, targetExt, convertibleFiles.Count, preset);
             int activeThreads = threads ?? insight.RecommendedConcurrency;
 
             Console.WriteLine("\n========================================================");
@@ -121,6 +131,16 @@ class Program
             Console.WriteLine($"Perfil: {insight.Summary}");
             Console.ForegroundColor = ConsoleColor.DarkGray;
             Console.WriteLine($"Diagnóstico: {insight.Explanation}");
+            foreach (var pro in insight.Pros)
+            {
+                Console.ForegroundColor = ConsoleColor.Green;
+                Console.WriteLine($"  + {pro}");
+            }
+            foreach (var con in insight.Cons)
+            {
+                Console.ForegroundColor = ConsoleColor.Yellow;
+                Console.WriteLine($"  - {con}");
+            }
             Console.ForegroundColor = ConsoleColor.Magenta;
             Console.WriteLine($"Paralelismo: Executando {activeThreads} conversões simultâneas");
             Console.ResetColor();
@@ -137,7 +157,7 @@ class Program
                 Console.Write($"\rProgresso: [{totalDone}/{p.TotalFiles}] ({percent:F1}%) | Tempo decorrido: {p.ElapsedTime:mm\\:ss}{etaStr}   ");
             });
 
-            var result = await batchManager.ConvertBatchAsync(convertibleFiles, targetExt, activeThreads, progress);
+            var result = await batchManager.ConvertBatchAsync(convertibleFiles, targetExt, activeThreads, progress, preset: preset);
 
             Console.WriteLine("\n");
             Console.ForegroundColor = ConsoleColor.Green;
@@ -181,7 +201,7 @@ class Program
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var result = await manager.ConvertAsync(fileInfo.FullName, targetExt, progress: fileProgress);
+            var result = await manager.ConvertAsync(fileInfo.FullName, targetExt, preset: preset, progress: fileProgress);
             sw.Stop();
 
             Console.WriteLine();
@@ -215,9 +235,10 @@ class Program
 
         if (string.IsNullOrWhiteSpace(fromExt))
         {
-            Console.WriteLine("\nFormatos suportados no Omnidas (M1):");
-            Console.WriteLine("  Áudio : opus, mp3, m4a, wav, flac, ogg, wma");
-            Console.WriteLine("  Vídeo : mp4, mkv, webm, mov");
+            Console.WriteLine("\nFormatos suportados no Omnidas v1.0.0:");
+            Console.WriteLine("  Imagem: png, jpg, jpeg, webp, avif, bmp, gif, tiff, heic (leitura)");
+            Console.WriteLine("  Áudio : opus, mp3, m4a, wav, flac, ogg, wma (requer FFmpeg)");
+            Console.WriteLine("  Vídeo : mp4, mkv, webm, mov (requer FFmpeg)");
             Console.WriteLine("\nPara ver os destinos de um formato específico: omnidas formats --from <ext>");
         }
         else
@@ -238,5 +259,20 @@ class Program
         }
 
         return 0;
+    }
+
+    private static Omnidas.Core.Models.ConversionPreset? ResolvePreset(string targetExt, string? presetArg)
+    {
+        if (string.IsNullOrWhiteSpace(presetArg)) return null;
+
+        var byId = PresetCatalog.FindById(presetArg);
+        if (byId is not null) return byId;
+
+        if (Enum.TryParse<Omnidas.Core.Models.QualityProfile>(presetArg, ignoreCase: true, out var profile))
+        {
+            return PresetCatalog.FindPreset(targetExt, profile);
+        }
+
+        return null;
     }
 }

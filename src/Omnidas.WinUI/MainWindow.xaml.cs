@@ -10,15 +10,24 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Windows.Graphics;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
 
 namespace Omnidas.WinUI;
 
 public sealed partial class MainWindow : Window
 {
-    private readonly string? _targetPath;
+    private const int WindowWidth = 480;
+    private const int WindowHeight = 680;
+
+    private string? _targetPath;
+    private string _sourceExtension = string.Empty;
     private readonly ConversionManager _conversionManager = new();
     private readonly BatchConversionManager _batchManager;
     private string? _selectedExtension;
+    private ConversionPreset? _selectedPreset;
+    private string? _lastOutputPath;
+    private IReadOnlyList<ConversionPreset> _availablePresets = [];
     private AppWindow? _appWindow;
 
     public MainWindow(string? targetPath)
@@ -33,7 +42,7 @@ public sealed partial class MainWindow : Window
 
     private void ConfigureCompactWindow()
     {
-        var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var hWnd = WindowNative.GetWindowHandle(this);
         var windowId = Win32Interop.GetWindowIdFromWindow(hWnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
 
@@ -45,13 +54,13 @@ public sealed partial class MainWindow : Window
                 _appWindow.SetIcon(iconPath);
             }
 
-            _appWindow.Resize(new SizeInt32(380, 520));
+            _appWindow.Resize(new SizeInt32(WindowWidth, WindowHeight));
 
             var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
             if (displayArea != null)
             {
-                var centeredX = (displayArea.WorkArea.Width - 380) / 2;
-                var centeredY = (displayArea.WorkArea.Height - 520) / 2;
+                var centeredX = (displayArea.WorkArea.Width - WindowWidth) / 2;
+                var centeredY = (displayArea.WorkArea.Height - WindowHeight) / 2;
                 _appWindow.Move(new PointInt32(centeredX, centeredY));
             }
         }
@@ -59,10 +68,19 @@ public sealed partial class MainWindow : Window
 
     private void LoadSourceInfo()
     {
+        BtnOpenResult.Visibility = Visibility.Collapsed;
+        TxtProgressStatus.Visibility = Visibility.Collapsed;
+        ConversionProgressBar.Visibility = Visibility.Collapsed;
+        BtnConvert.Content = "Converter Agora";
+
         if (string.IsNullOrWhiteSpace(_targetPath))
         {
-            TxtSourceItem.Text = "Nenhum arquivo recebido";
-            TxtSourceMeta.Text = "Execute pelo menu de contexto do Explorer";
+            TxtSourceItem.Text = "Nenhum arquivo selecionado";
+            TxtSourceMeta.Text = "Escolha um arquivo ou pasta acima, ou use o Explorer";
+            FormatsPanel.Children.Clear();
+            CmbPreset.Items.Clear();
+            CmbPreset.IsEnabled = false;
+            BtnConvert.IsEnabled = false;
             return;
         }
 
@@ -73,19 +91,23 @@ public sealed partial class MainWindow : Window
         {
             TxtSourceItem.Text = "Item não encontrado";
             TxtSourceMeta.Text = _targetPath;
+            BtnConvert.IsEnabled = false;
             return;
         }
 
-        string sourceExtension = "";
+        _sourceExtension = string.Empty;
         if (isDir)
         {
             IconItemType.Glyph = "\uE8B7";
             var files = Directory.GetFiles(_targetPath, "*.*");
             TxtSourceItem.Text = Path.GetFileName(_targetPath);
             TxtSourceMeta.Text = $"Pasta com {files.Length} arquivo(s)";
-            if (files.Length > 0)
+
+            var firstSupported = files.FirstOrDefault(f =>
+                _conversionManager.Registry.GetFormat(Path.GetExtension(f)) != null);
+            if (firstSupported != null)
             {
-                sourceExtension = Path.GetExtension(files[0]).TrimStart('.');
+                _sourceExtension = Path.GetExtension(firstSupported).TrimStart('.');
             }
         }
         else
@@ -93,11 +115,19 @@ public sealed partial class MainWindow : Window
             IconItemType.Glyph = "\uE8A5";
             var fi = new FileInfo(_targetPath);
             TxtSourceItem.Text = fi.Name;
-            TxtSourceMeta.Text = $"Arquivo • {fi.Length / 1024:N0} KB";
-            sourceExtension = fi.Extension.TrimStart('.');
+            var fmt = _conversionManager.Registry.GetFormat(fi.Extension);
+            if (fmt?.Category == MediaCategory.Image)
+                IconItemType.Glyph = "\uEB9F";
+            else if (fmt?.Category == MediaCategory.Audio)
+                IconItemType.Glyph = "\uE8D6";
+            else if (fmt?.Category == MediaCategory.Video)
+                IconItemType.Glyph = "\uE714";
+
+            TxtSourceMeta.Text = $"{fmt?.Name ?? "Arquivo"} • {Math.Max(1, fi.Length / 1024):N0} KB";
+            _sourceExtension = fi.Extension.TrimStart('.');
         }
 
-        PopulatePills(sourceExtension);
+        PopulatePills(_sourceExtension);
     }
 
     private void PopulatePills(string sourceExtension)
@@ -107,14 +137,14 @@ public sealed partial class MainWindow : Window
 
         if (!targets.Any())
         {
-            targets = new List<FormatDefinition>
+            targets = new List<FormatDefinition?>
             {
-                _conversionManager.Registry.GetFormat("mp3")!,
-                _conversionManager.Registry.GetFormat("m4a")!,
-                _conversionManager.Registry.GetFormat("wav")!,
-                _conversionManager.Registry.GetFormat("flac")!,
-                _conversionManager.Registry.GetFormat("opus")!
-            }.Where(f => f != null).ToList();
+                _conversionManager.Registry.GetFormat("webp"),
+                _conversionManager.Registry.GetFormat("png"),
+                _conversionManager.Registry.GetFormat("jpg"),
+                _conversionManager.Registry.GetFormat("mp3"),
+                _conversionManager.Registry.GetFormat("mp4")
+            }.Where(f => f != null).Cast<FormatDefinition>().ToList();
         }
 
         RadioButton? first = null;
@@ -125,14 +155,16 @@ public sealed partial class MainWindow : Window
                 Content = $".{t.Extension.ToUpperInvariant()}",
                 GroupName = "Formats",
                 Margin = new Thickness(0, 0, 8, 4),
+                MinWidth = 76,
                 Tag = t
             };
 
-            radio.Checked += (s, e) =>
+            radio.Checked += (_, _) =>
             {
                 _selectedExtension = t.Extension;
-                BtnConvert.IsEnabled = true;
-                UpdateDiagnostic(sourceExtension, t.Extension);
+                BtnConvert.IsEnabled = !string.IsNullOrWhiteSpace(_targetPath);
+                BtnOpenResult.Visibility = Visibility.Collapsed;
+                PopulatePresets(t);
             };
 
             FormatsPanel.Children.Add(radio);
@@ -142,36 +174,82 @@ public sealed partial class MainWindow : Window
         if (first != null) first.IsChecked = true;
     }
 
-    private void UpdateDiagnostic(string sourceExt, string targetExt)
+    private void PopulatePresets(FormatDefinition targetFormat)
     {
-        var insight = _batchManager.Analyzer.Analyze(sourceExt, targetExt, 1);
+        _availablePresets = PresetCatalog.GetForTarget(targetFormat.Extension, targetFormat.Category);
+        CmbPreset.Items.Clear();
+        CmbPreset.Items.Add("Padrão do formato");
+
+        foreach (var preset in _availablePresets)
+        {
+            CmbPreset.Items.Add(preset.Name);
+        }
+
+        CmbPreset.IsEnabled = true;
+        CmbPreset.SelectedIndex = _availablePresets.Count > 0 ? 1 : 0;
+    }
+
+    private void CmbPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedExtension))
+            return;
+
+        int idx = CmbPreset.SelectedIndex;
+        _selectedPreset = idx > 0 && idx - 1 < _availablePresets.Count
+            ? _availablePresets[idx - 1]
+            : null;
+
+        UpdateDiagnostic(_sourceExtension, _selectedExtension, _selectedPreset);
+    }
+
+    private void UpdateDiagnostic(string sourceExt, string targetExt, ConversionPreset? preset)
+    {
+        int count = !string.IsNullOrWhiteSpace(_targetPath) && Directory.Exists(_targetPath)
+            ? Directory.GetFiles(_targetPath, "*.*").Length
+            : 1;
+
+        var insight = _batchManager.Analyzer.Analyze(sourceExt, targetExt, Math.Max(1, count), preset);
         TxtInsightTitle.Text = insight.Summary;
         TxtInsightBody.Text = insight.Explanation;
 
-        var dst = targetExt.ToLowerInvariant();
-        if (dst == "mp3")
+        ListPros.ItemsSource = insight.Pros.Select(p => $"• {p}").ToList();
+        ListCons.ItemsSource = insight.Cons.Select(c => $"• {c}").ToList();
+
+        BarQuality.Value = insight.QualityScore;
+        BarSize.Value = insight.SizeScore;
+        BarCompat.Value = insight.CompatibilityScore;
+    }
+
+    private async void BtnPickFile_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        var hwnd = WindowNative.GetWindowHandle(this);
+        InitializeWithWindow.Initialize(picker, hwnd);
+        picker.ViewMode = PickerViewMode.Thumbnail;
+        picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
+        picker.FileTypeFilter.Add("*");
+
+        var file = await picker.PickSingleFileAsync();
+        if (file != null)
         {
-            BarQuality.Value = 88;
-            BarSize.Value = 45;
-            BarCompat.Value = 100;
+            _targetPath = file.Path;
+            LoadSourceInfo();
         }
-        else if (dst == "flac" || dst == "wav")
+    }
+
+    private async void BtnPickFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FolderPicker();
+        var hwnd = WindowNative.GetWindowHandle(this);
+        InitializeWithWindow.Initialize(picker, hwnd);
+        picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
+        picker.FileTypeFilter.Add("*");
+
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder != null)
         {
-            BarQuality.Value = 100;
-            BarSize.Value = 90;
-            BarCompat.Value = 75;
-        }
-        else if (dst == "m4a")
-        {
-            BarQuality.Value = 92;
-            BarSize.Value = 40;
-            BarCompat.Value = 95;
-        }
-        else if (dst == "opus")
-        {
-            BarQuality.Value = 95;
-            BarSize.Value = 30;
-            BarCompat.Value = 70;
+            _targetPath = folder.Path;
+            LoadSourceInfo();
         }
     }
 
@@ -181,6 +259,9 @@ public sealed partial class MainWindow : Window
             return;
 
         BtnConvert.IsEnabled = false;
+        BtnPickFile.IsEnabled = false;
+        BtnPickFolder.IsEnabled = false;
+        BtnOpenResult.Visibility = Visibility.Collapsed;
         ConversionProgressBar.Visibility = Visibility.Visible;
         TxtProgressStatus.Visibility = Visibility.Visible;
         TxtProgressStatus.Text = "Iniciando conversão...";
@@ -190,7 +271,10 @@ public sealed partial class MainWindow : Window
             if (Directory.Exists(_targetPath))
             {
                 var files = Directory.GetFiles(_targetPath, "*.*");
-                var convertible = files.Where(f => _conversionManager.FindAdapter(Path.GetExtension(f).TrimStart('.'), _selectedExtension) != null).ToList();
+                var convertible = files
+                    .Where(f => !Path.GetExtension(f).TrimStart('.').Equals(_selectedExtension, StringComparison.OrdinalIgnoreCase))
+                    .Where(f => _conversionManager.FindAdapter(Path.GetExtension(f).TrimStart('.'), _selectedExtension) != null)
+                    .ToList();
 
                 var progress = new Progress<BatchProgressItem>(p =>
                 {
@@ -201,14 +285,17 @@ public sealed partial class MainWindow : Window
                     });
                 });
 
-                var result = await _batchManager.ConvertBatchAsync(convertible, _selectedExtension, progress: progress);
+                var result = await _batchManager.ConvertBatchAsync(
+                    convertible,
+                    _selectedExtension,
+                    progress: progress,
+                    preset: _selectedPreset);
 
                 ConversionProgressBar.Visibility = Visibility.Collapsed;
                 TxtProgressStatus.Text = $"✓ Concluído! {result.SuccessCount} arquivo(s) em {result.TotalTime.TotalSeconds:F1}s";
-                BtnConvert.Content = "Fechar";
+                _lastOutputPath = _targetPath;
+                BtnOpenResult.Visibility = Visibility.Visible;
                 BtnConvert.IsEnabled = true;
-                BtnConvert.Click -= BtnConvert_Click;
-                BtnConvert.Click += (s, ev) => Close();
             }
             else
             {
@@ -218,28 +305,45 @@ public sealed partial class MainWindow : Window
                     {
                         if (p.TimeProcessed.HasValue)
                             TxtProgressStatus.Text = $"Processando: {p.TimeProcessed.Value:mm\\:ss}";
+                        else if (!string.IsNullOrWhiteSpace(p.CurrentStep))
+                            TxtProgressStatus.Text = p.CurrentStep;
                     });
                 });
 
-                var result = await _conversionManager.ConvertAsync(_targetPath, _selectedExtension, progress: progress);
+                var result = await _conversionManager.ConvertAsync(
+                    _targetPath,
+                    _selectedExtension,
+                    preset: _selectedPreset,
+                    progress: progress);
 
                 ConversionProgressBar.Visibility = Visibility.Collapsed;
-                TxtProgressStatus.Text = "✓ Conversão concluída!";
-                BtnConvert.Content = "Abrir no Explorer";
+                TxtProgressStatus.Text = $"✓ Gerado: {Path.GetFileName(result)}";
+                _lastOutputPath = result;
+                BtnOpenResult.Visibility = Visibility.Visible;
                 BtnConvert.IsEnabled = true;
-                BtnConvert.Click -= BtnConvert_Click;
-                BtnConvert.Click += (s, ev) =>
-                {
-                    System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{result}\"");
-                    Close();
-                };
             }
         }
         catch (Exception ex)
         {
             ConversionProgressBar.Visibility = Visibility.Collapsed;
-            TxtProgressStatus.Text = $"Falha: {ex.Message}";
+            TxtProgressStatus.Text = $"Erro: {ex.Message}";
             BtnConvert.IsEnabled = true;
         }
+        finally
+        {
+            BtnPickFile.IsEnabled = true;
+            BtnPickFolder.IsEnabled = true;
+        }
+    }
+
+    private void BtnOpenResult_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_lastOutputPath)) return;
+
+        var args = Directory.Exists(_lastOutputPath)
+            ? $"\"{_lastOutputPath}\""
+            : $"/select,\"{_lastOutputPath}\"";
+
+        System.Diagnostics.Process.Start("explorer.exe", args);
     }
 }

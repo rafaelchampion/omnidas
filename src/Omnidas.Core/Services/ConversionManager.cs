@@ -13,6 +13,7 @@ public class ConversionManager
     public ConversionManager(FormatRegistry? registry = null)
     {
         _registry = registry ?? new FormatRegistry();
+        _engines.Add(new MagickImageEngineAdapter());
         _engines.Add(new FFmpegAdapter());
     }
 
