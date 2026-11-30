@@ -29,7 +29,8 @@ public class BatchConversionManager
         string targetExtension,
         int? maxConcurrency = null,
         IProgress<BatchProgressItem>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ConversionPreset? preset = null)
     {
         if (filePaths.Count == 0)
         {
@@ -37,7 +38,7 @@ public class BatchConversionManager
         }
 
         var sampleExt = Path.GetExtension(filePaths[0]).TrimStart('.');
-        var insight = _analyzer.Analyze(sampleExt, targetExtension, filePaths.Count);
+        var insight = _analyzer.Analyze(sampleExt, targetExtension, filePaths.Count, preset);
         int concurrency = maxConcurrency ?? insight.RecommendedConcurrency;
 
         int completed = 0;
@@ -56,7 +57,7 @@ public class BatchConversionManager
             var fileName = Path.GetFileName(file);
             try
             {
-                await _conversionManager.ConvertAsync(file, targetExtension, cancellationToken: ct);
+                await _conversionManager.ConvertAsync(file, targetExtension, preset: preset, cancellationToken: ct);
                 Interlocked.Increment(ref completed);
             }
             catch (Exception ex)

@@ -53,5 +53,15 @@ public class FormatRegistry
         Register(new FormatDefinition("mkv", "Matroska Video", MediaCategory.Video, "video/x-matroska", Array.Empty<string>(), true, true, "Contêiner flexível para múltiplas faixas e legendas"));
         Register(new FormatDefinition("webm", "WebM Video", MediaCategory.Video, "video/webm", Array.Empty<string>(), true, true, "Formato aberto para web (VP9/AV1 + Opus)"));
         Register(new FormatDefinition("mov", "QuickTime Movie", MediaCategory.Video, "video/quicktime", Array.Empty<string>(), true, true, "Formato padrão da Apple"));
+
+        // Imagem
+        Register(new FormatDefinition("png", "PNG Image", MediaCategory.Image, "image/png", Array.Empty<string>(), true, true, "Sem perdas, ideal para transparência, UI e texto nítido"));
+        Register(new FormatDefinition("jpg", "JPEG Image", MediaCategory.Image, "image/jpeg", new[] { "jpeg" }, true, true, "Padrão universal para fotografias"));
+        Register(new FormatDefinition("webp", "WebP Image", MediaCategory.Image, "image/webp", Array.Empty<string>(), true, true, "Formato moderno do Google com transparência e alta compressão"));
+        Register(new FormatDefinition("avif", "AVIF Image", MediaCategory.Image, "image/avif", Array.Empty<string>(), true, true, "Compressão AV1 de última geração com máxima economia"));
+        Register(new FormatDefinition("bmp", "Bitmap Image", MediaCategory.Image, "image/bmp", Array.Empty<string>(), true, true, "Imagem bitmap não comprimida para legado Windows"));
+        Register(new FormatDefinition("gif", "GIF Image", MediaCategory.Image, "image/gif", Array.Empty<string>(), true, true, "Suporte amplo para gráficos simples e quadros leves"));
+        Register(new FormatDefinition("tiff", "TIFF Image", MediaCategory.Image, "image/tiff", new[] { "tif" }, true, true, "Padrão de arquivamento editorial e impressão"));
+        Register(new FormatDefinition("heic", "HEIC Image", MediaCategory.Image, "image/heic", new[] { "heif" }, true, false, "Formato de câmera Apple (somente leitura na v1.0)"));
     }
 }
