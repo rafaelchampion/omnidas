@@ -16,8 +16,8 @@
   <mp:PhoneIdentity PhoneProductId="E9E523D2-28F0-4581-9803-785BCA0F4B71" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Omnidas.WinUI</DisplayName>
-    <PublisherDisplayName>AppPublisher</PublisherDisplayName>
+    <DisplayName>Omnidas</DisplayName>
+    <PublisherDisplayName>Rafael Comunhão Ferreira</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 

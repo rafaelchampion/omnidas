@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml;
 using System;
 
-namespace Omnidas_WinUI;
+namespace Omnidas.WinUI;
 
 public partial class App : Application
 {

@@ -11,7 +11,7 @@ using System.IO;
 using System.Linq;
 using Windows.Graphics;
 
-namespace Omnidas_WinUI;
+namespace Omnidas.WinUI;
 
 public sealed partial class MainWindow : Window
 {
@@ -39,6 +39,12 @@ public sealed partial class MainWindow : Window
 
         if (_appWindow != null)
         {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+            if (File.Exists(iconPath))
+            {
+                _appWindow.SetIcon(iconPath);
+            }
+
             _appWindow.Resize(new SizeInt32(380, 520));
 
             var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);

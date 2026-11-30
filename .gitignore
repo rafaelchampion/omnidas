@@ -1,6 +1,10 @@
-bin/
-obj/
+[Bb]in/
+[Oo]bj/
+publish/
+artifacts/
+TestResults/
+*.trx
 .vs/
 *.user
+*.suo
 *.msix
-artifacts/
